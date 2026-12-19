@@ -44,6 +44,9 @@ test('preview reuses local capabilities, protects settings and stays idempotent'
   const both = plan(root, ['verification-loop', 'ecc:verification-loop'], root).skills;
   assert.equal(both['verification-loop'], 'project');
   assert.equal(both['ecc:verification-loop'], 'ecc');
+  const aliases = resolveSkills(root, ['python-testing', 'ecc:python-testing'], root);
+  assert.equal(Object.keys(aliases).length, 1);
+  assert.equal(plan(root, ['python-testing'], root).skills['ecc:python-testing'], undefined);
   assert.throws(() => resolveSkills(root, ['ecc:../bad'], root));
   const before = fs.readdirSync(root, { recursive: true });
   const result = plan(root, ['custom', 'python-testing', 'unknown-capability'], root);

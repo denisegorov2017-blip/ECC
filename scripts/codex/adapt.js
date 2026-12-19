@@ -16,7 +16,7 @@ function resolveSkills(project, ids, home = require('node:os').homedir()) {
     ['project', path.resolve(project, '.agents/skills')], ['user', path.join(home, '.agents/skills')],
     ['user', path.join(home, '.codex/skills')], ['ecc', path.join(plugin, 'skills')],
   ];
-  return Object.fromEntries([...new Set(ids)].map(id => {
+  const resolved = Object.fromEntries([...new Set(ids)].map(id => {
     const parts = id.split(':');
     if (parts.length > 2 || !parts.every(valid)) throw new Error('Invalid skill identifier');
     const name = parts.pop();
@@ -29,6 +29,12 @@ function resolveSkills(project, ids, home = require('node:os').homedir()) {
     }
     return [id, { source: provider ? 'adapt' : 'scout' }];
   }));
+  for (const id of Object.keys(resolved)) {
+    if (id.startsWith('ecc:') && resolved[id].path && resolved[id].path === resolved[id.slice(4)]?.path) {
+      delete resolved[id];
+    }
+  }
+  return resolved;
 }
 
 function plan(project, requested = [], home = require('node:os').homedir()) {
