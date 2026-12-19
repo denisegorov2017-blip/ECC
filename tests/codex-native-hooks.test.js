@@ -86,14 +86,13 @@ test('installed Codex SessionStart hook resolves from PLUGIN_ROOT and emits Code
   const output = JSON.parse(result.stdout);
   assert.strictEqual(output.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.strictEqual(typeof output.hookSpecificOutput.additionalContext, 'string');
-  assert.match(output.hookSpecificOutput.additionalContext, /Never recurse through the plugin cache/);
-  assert.match(output.hookSpecificOutput.additionalContext, /ecc:codex-adapt/);
+  assert.doesNotMatch(output.hookSpecificOutput.additionalContext, /Active ECC .* root/);
   const row = JSON.parse(result.trace);
   assert.deepStrictEqual(row, { utc: row.utc, session: '0000000001', source: 'ecc',
     event: 'SessionStart', result: output.hookSpecificOutput.additionalContext ? 'hint' : 'quiet' });
 });
 
-test('disabling context also suppresses the skill resolution hint', () => {
+test('disabling SessionStart context preserves the empty response', () => {
   const result = runSessionStart({ pluginRoot: repoRoot, context: 'off' });
   assert.strictEqual(result.status, 0);
   assert.strictEqual(JSON.parse(result.stdout).hookSpecificOutput.additionalContext, '');

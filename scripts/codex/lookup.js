@@ -2,12 +2,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+const optOut = /skip routing|no skills|без (?:навыков|скиллов|скилов)|не (?:ищи|подбирай|адаптируй)/i;
 const adapt = 'Use ecc:codex-adapt (skills/codex-adapt/SKILL.md in the enabled ECC plugin). ' +
   'Discover local equivalents and prepare a Codex preview. No installs, permission changes or hook trust from this hint.';
 
 function lookup(prompt) {
   if (typeof prompt !== 'string') return '';
-  if (/skip routing|no skills|без (?:навыков|скиллов)|не (?:ищи|подбирай|адаптируй)/i.test(prompt)) return '';
+  if (optOut.test(prompt)) return '';
   if (/^ecc (?:adapt|\/project-init)(?:\s|$)/i.test(prompt)) return adapt;
   // Installation belongs to configure-ecc. Only project onboarding needs a scan.
   if (/(?:настрой|подключи|configure|set up) (?:плагин )?ecc\b/i.test(prompt)
@@ -50,7 +51,7 @@ function lookup(prompt) {
 function main() {
   let event;
   try { event = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return; }
-  if (event?.hook_event_name !== 'UserPromptSubmit' || event.agent_id) return;
+  if (event?.hook_event_name !== 'UserPromptSubmit' || event.agent_id || typeof event.prompt !== 'string') return;
   let hint = lookup(event.prompt);
   const adapting = hint.endsWith(adapt);
   if (adapting) {
@@ -65,8 +66,18 @@ function main() {
       hint += ' Local preview unavailable. Inspect configuration before proposing changes.';
     }
   }
-  if (hint) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: hint } }));
-  require('./hook-trace')(event, hint ? 'hint' : 'quiet', adapting);
+  // The native launcher imports this file from PLUGIN_ROOT on every submit.
+  // Resolve from the loaded module, never from a previous turn or the project.
+  const active = process.env.PLUGIN_ROOT && !optOut.test(event.prompt) && event.prompt.trim();
+  const version = active ? require('../../.codex-plugin/plugin.json').version : undefined;
+  const context = active
+    ? 'Active ECC ' + version + ' root ' + JSON.stringify(root.replaceAll('\\', '/')) +
+      '. Use skills/<id>/SKILL.md here for ECC, exact session paths for others, once each. ' +
+      'Ignore old roots. Never scan the cache. Only for missing or incompatible skills use ecc:codex-adapt.'
+    : '';
+  const additionalContext = [context, hint].filter(Boolean).join('\n');
+  if (additionalContext) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }));
+  require('./hook-trace')(event, hint ? 'hint' : context ? 'root' : 'quiet', adapting, version);
 }
 
 if (require.main === module) main();

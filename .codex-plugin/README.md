@@ -4,7 +4,8 @@ This directory contains the **Codex plugin manifest** for ECC.
 
 To trace native hooks locally, create an empty `~/.codex/log/ecc-hooks.jsonl`.
 Remove it to disable tracing. The file resets at 1 MiB. Records contain UTC time,
-the last ten hex digits of the session UUID, source, event, outcome and the
+the last ten hex digits of the session UUID, source, event, outcome, active
+plugin version for native prompt hints and the
 fixed skill ID when the adapter suggests discovery.
 `quiet` means the handler returned no hint. `unconfirmed` means the bootstrap
 ran without a recognizable SessionStart response. No prompt or output is logged.
@@ -41,7 +42,11 @@ separately. Installation and external access require appropriate permission.
 
 Exact lookup remains available.
 
-SessionStart gives Codex the single-version rule. From a project directory,
+On each eligible UserPromptSubmit the launcher loads the adapter from
+`PLUGIN_ROOT`. It supplies the loaded plugin's root and manifest version to
+Codex even in an open conversation once the host switches roots. A `root`
+outcome records this hint without logging the path or claiming a skill ran.
+From a project directory,
 `node <active-ecc-root>/scripts/codex/adapt.js --resolve ecc:verification-loop`
 resolves names by exact path without scanning caches. Other plugin namespaces
 return `session` so Codex uses its own active skill list. A missing ECC entry
@@ -69,7 +74,7 @@ remain controlled by Codex. Do not install duplicate roles.
 | Upstream event | Codex handling |
 |---|---|
 | SessionStart | Native ECC bootstrap |
-| UserPromptSubmit | Explicit reference lookup, project routing stays local |
+| UserPromptSubmit | Active ECC root and explicit reference lookup, project routing stays local |
 | PreToolUse, PostToolUse | Use project-specific matchers for affected tools |
 | PostToolUseFailure | Only explicit failures delivered through PostToolUse can be observed there |
 | PreCompact, SessionEnd | Project-owned handoff and memory safeguards |

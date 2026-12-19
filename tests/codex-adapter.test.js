@@ -13,7 +13,7 @@ test('lookup trace is opt-in and excludes user data', t => {
   const file = path.join(home, '.codex', 'log', 'ecc-hooks.jsonl');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const submit = prompt => execFileSync(process.execPath, ['scripts/codex/lookup.js'], {
-    cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8',
+    cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home, PLUGIN_ROOT: '' }, encoding: 'utf8',
     input: JSON.stringify({ session_id: '00000000-0000-0000-0000-000000000002', hook_event_name: 'UserPromptSubmit', prompt })
   });
   assert.equal(submit('PRIVATE'), '');
@@ -79,7 +79,7 @@ test('every installed skill, agent, command and source hook type has a lookup', 
   }
 });
 
-test('native prompt hook returns only a local reference for explicit requests', () => {
+test('native prompt hook supplies the active root without an extra project scan', () => {
   const cmd = require('../hooks/codex-hooks.json').hooks.UserPromptSubmit[0].hooks[0].command;
   const invoke = event => execFileSync(process.execPath, ['-e', cmd.slice(9, -1)], {
     cwd: os.tmpdir(), env: { ...process.env, PLUGIN_ROOT: root },
@@ -91,5 +91,41 @@ test('native prompt hook returns only a local reference for explicit requests', 
   assert.ok(result.additionalContext.includes('agents/code-simplifier.md'));
   assert.ok(!result.additionalContext.includes('PRIVATE'));
   assert.equal(invoke({ prompt, agent_id: 'child' }), '');
-  assert.equal(invoke({ prompt: 'hello' }), '');
+  const normal = JSON.parse(invoke({ prompt: 'hello' })).hookSpecificOutput.additionalContext;
+  assert.ok(normal.includes(root.replaceAll('\\', '/')));
+  assert.match(normal, /ecc:codex-adapt/);
+  assert.doesNotMatch(normal, /Local preview/);
+  assert.equal(invoke({ prompt: 'skip routing' }), '');
+  assert.equal(invoke({ prompt: 'без навыков' }), '');
+});
+
+test('one open session follows a plugin upgrade without walking the cache', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc upgrade '));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const log = path.join(home, '.codex/log/ecc-hooks.jsonl');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, '');
+  const cmd = require('../hooks/codex-hooks.json').hooks.UserPromptSubmit[0].hooks[0].command;
+  const versions = ['1.0.0', '1.0.1'];
+  for (const version of versions) {
+    const plugin = path.join(home, version);
+    fs.mkdirSync(path.join(plugin, 'scripts/codex'), { recursive: true });
+    fs.mkdirSync(path.join(plugin, '.codex-plugin'));
+    for (const name of ['lookup.js', 'hook-trace.js']) {
+      fs.copyFileSync(path.join(root, 'scripts/codex', name), path.join(plugin, 'scripts/codex', name));
+    }
+    fs.writeFileSync(path.join(plugin, '.codex-plugin/plugin.json'), JSON.stringify({ version }));
+    const input = JSON.stringify({ session_id: '00000000-0000-0000-0000-000000000003',
+      hook_event_name: 'UserPromptSubmit', prompt: 'PRIVATE' });
+    const guard = "require('node:fs').readdirSync = () => { throw Error('unexpected scan') };";
+    const output = execFileSync(process.execPath, ['-e', guard + cmd.slice(9, -1)], {
+      cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home, PLUGIN_ROOT: plugin }, input, encoding: 'utf8',
+    });
+    assert.ok(JSON.parse(output).hookSpecificOutput.additionalContext.includes(plugin.replaceAll('\\', '/')));
+  }
+  const data = fs.readFileSync(log, 'utf8');
+  const rows = data.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(rows.map(row => row.version), versions);
+  assert.ok(rows.every(row => row.result === 'root' && !row.selected_skills));
+  assert.doesNotMatch(data, /PRIVATE|ecc upgrade/);
 });
