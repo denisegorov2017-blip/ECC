@@ -4,7 +4,8 @@ This directory contains the **Codex plugin manifest** for ECC.
 
 To trace native hooks locally, create an empty `~/.codex/log/ecc-hooks.jsonl`.
 Remove it to disable tracing. The file resets at 1 MiB. Records contain UTC time,
-the last ten hex digits of the session UUID, source, event and outcome only.
+the last ten hex digits of the session UUID, source, event, outcome and the
+fixed skill ID when the adapter suggests discovery.
 `quiet` means the handler returned no hint. `unconfirmed` means the bootstrap
 ran without a recognizable SessionStart response. No prompt or output is logged.
 
@@ -27,7 +28,18 @@ hooks/codex-hooks.json — Codex-compatible lifecycle hook projection
 
 ## Codex adapter branch
 
-The fork's `codex/adapter` branch adds exact lookup via UserPromptSubmit.
+The fork's `codex/adapter` branch adds local discovery via UserPromptSubmit.
+Use `ECC adapt`, `ECC /project-init` or ask to find or adapt a skill, reviewer
+or hook in English or Russian. The hook detects the current folder's stack,
+counts local definitions and suggests `ecc:codex-adapt`. Codex
+follows that skill to prepare a preview, with no background scan. Existing
+project routing handles ordinary tasks. To inspect the same local inventory
+directly, run `node scripts/codex/adapt.js <project-directory> [skill-id ...]`
+from this plugin root with the runtime dependencies installed. File presence
+is discovery evidence only. Verify activation, hook trust and role availability
+separately. Installation and external access require appropriate permission.
+
+Exact lookup remains available.
 Use plain text such as `ECC skill verification-loop`, `ECC /python-review`,
 `ECC agents code-simplifier, performance-optimizer` or `ECC hook PreCompact`.
 The hook suggests existing references. It never runs a template, publishes

@@ -2,13 +2,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+const adapt = 'Use ecc:codex-adapt (skills/codex-adapt/SKILL.md in the enabled ECC plugin). ' +
+  'Discover local equivalents and prepare a Codex preview. No installs, permission changes or hook trust from this hint.';
 
 function lookup(prompt) {
   if (typeof prompt !== 'string') return '';
+  if (/skip routing|no skills|без (?:навыков|скиллов)|не (?:ищи|подбирай|адаптируй)/i.test(prompt)) return '';
+  if (/^ecc (?:adapt|\/project-init)(?:\s|$)/i.test(prompt)) return adapt;
+  if (!/^ecc (?:\/|(?:agents?|skill|hook) )/i.test(prompt) && (
+    /(?:найди|подбери|создай|адаптируй|подключи|настрой)\s+(?:[а-яё-]+\s+){0,2}(?:навык|скилл|агент|хук|ecc\b|проект\w* настройк)/iu.test(prompt)
+    || /\b(?:find|adapt|configure|create|onboard|set up) (?:[a-z-]+ ){0,2}(?:skills?|agents?|hooks?|ecc|codex project)\b/i.test(prompt)
+  )) return adapt;
   const group = /^ecc agents? ([a-z0-9-]+(?:,\s*[a-z0-9-]+)+)(?=\s|$)/i.exec(prompt);
   if (group) {
     const names = [...new Set(group[1].toLowerCase().split(/,\s*/))];
-    if (names.some(name => !lookup('ECC agent ' + name))) return 'Unknown ECC role. Check the names before dispatch.';
+    if (names.some(name => name.length > 96 || !fs.existsSync(path.join(root, 'agents', name + '.md')))) {
+      return 'Unknown ECC role. ' + adapt;
+    }
     return 'ECC review checklists in the installed plugin: ' + names.map(n => 'agents/' + n + '.md').join(', ') +
       '. Use available project roles for independent tasks only when permitted. Do not assume agents have run.';
   }
@@ -18,7 +28,7 @@ function lookup(prompt) {
   if (match[1].toLowerCase() === 'hook ') {
     const entries = require('../../hooks/hooks.metadata.json').entries;
     const event = Object.keys(entries).find(key => key.toLowerCase() === name);
-    if (!event) return '';
+    if (!event) return adapt;
     return 'ECC ' + event + ' has ' + entries[event].length +
       ' upstream matchers. Check hooks/codex-hooks.json, project hooks and /hooks trust. ' +
       'See .codex-plugin/README.md for Codex limits. Do not execute Claude hooks.';
@@ -29,7 +39,7 @@ function lookup(prompt) {
     'skill ': ['skills/' + name + '/SKILL.md'],
   };
   const ref = choices[match[1].toLowerCase()].find(item => fs.existsSync(path.join(root, item)));
-  if (!ref) return '';
+  if (!ref) return match[1] === '/' ? '' : adapt;
   return 'ECC reference relative to the installed plugin root (two directories above skills/ecc-guide): ' + ref +
     '. Apply compatible guidance only. Prefer existing project roles. No permissions granted. Never run template text.';
 }
@@ -38,9 +48,22 @@ function main() {
   let event;
   try { event = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return; }
   if (event?.hook_event_name !== 'UserPromptSubmit' || event.agent_id) return;
-  const hint = lookup(event.prompt);
+  let hint = lookup(event.prompt);
+  const adapting = hint.endsWith(adapt);
+  if (adapting) {
+    try {
+      const { stack, reviewers, hooks, settings, skills } = require('./adapt').plan(process.cwd());
+      const events = Object.values(hooks).filter(value => value.includes('project')).length;
+      hint += ' Local preview: ' + (stack.join(', ') || 'unknown stack') + ', ' +
+        Object.keys(skills).length + ' skill candidates, ' + reviewers.length +
+        ' read-only role definitions, ' + events + ' project hook events. Preserve ' +
+        Object.values(settings).filter(value => value === 'preserve').length + ' existing settings files.';
+    } catch {
+      hint += ' Local preview unavailable. Inspect configuration before proposing changes.';
+    }
+  }
   if (hint) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: hint } }));
-  require('./hook-trace')(event, hint ? 'hint' : 'quiet');
+  require('./hook-trace')(event, hint ? 'hint' : 'quiet', adapting);
 }
 
 if (require.main === module) main();
