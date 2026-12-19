@@ -245,18 +245,6 @@ The former defaults (`github`, `context7`, `exa`, `memory`, `playwright`, `seque
 
 ## Notes
 
-The Codex adapter accepts an optional project-root `.codex/ecc-user-skills`
-list of exact user skill names, one per line. An empty list excludes all
-user skills from adapter discovery. It does not change Codex's own skill
-inventory. Never update or publish personal skills without separate approval.
-
-For substantive engineering prompts in a protected project vault, the
-existing prompt hook asks the main writer to recall relevant lessons,
-evaluate results and save only authorized, new, reproducible findings.
-The hook itself never stores prompts or writes to the vault. Check the
-returned memory ID and evidence before claiming success. Tool-created
-lessons remain unreviewed and never grant permissions.
-
 - The `skills/` directory at the repo root is the source of truth for the Codex
   plugin package; do not duplicate skill content inside `.codex-plugin/`.
 - ECC is moving to a skills-first workflow surface. Legacy `commands/` remain for

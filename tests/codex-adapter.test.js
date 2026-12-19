@@ -7,30 +7,6 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
-test('lesson loop is scoped to protected projects and substantive work', t => {
-  const { lessonContext } = require('../scripts/codex/lookup');
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-lesson-'));
-  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const vault = path.join(cwd, '.ecc/memory/project');
-  const task = 'Ускорь обмен и сравни с прошлым прогоном PRIVATE';
-  assert.equal(lessonContext(task, cwd), '');
-  fs.mkdirSync(vault, { recursive: true });
-  fs.writeFileSync(path.join(vault, '.gitignore'), '*\r\n!.gitignore\r\n');
-  for (const prompt of ['hello', 'fix this without memory', 'исправь без памяти', task + ' не сохраняй']) {
-    assert.equal(lessonContext(prompt, cwd), '');
-  }
-  for (const prompt of [task, 'Fix the regression and verify']) {
-    const hint = lessonContext(prompt, cwd);
-    assert.match(hint, /agent-self-evaluation/);
-    assert.match(hint, /--scope project --kind lesson/);
-    assert.match(hint, /evidence/);
-    assert.doesNotMatch(hint, /PRIVATE/);
-  }
-  assert.deepEqual(fs.readdirSync(vault), ['.gitignore']);
-  fs.writeFileSync(path.join(vault, '.gitignore'), '!*.json');
-  assert.equal(lessonContext(task, cwd), '');
-});
-
 test('lookup trace is opt-in and excludes user data', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-log-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

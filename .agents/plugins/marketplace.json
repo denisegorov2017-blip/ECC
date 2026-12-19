@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "ecc",
-      "version": "2.2.3-codex.9",
+      "version": "2.2.3-codex.10",
       "source": {
         "source": "local",
         "path": "./"
