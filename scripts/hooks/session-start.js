@@ -700,6 +700,13 @@ async function main() {
   }
 
   if (shouldInjectContext) {
+    if (process.env.PLUGIN_ROOT && process.env.PLUGIN_ROOT === process.env.CLAUDE_PLUGIN_ROOT) {
+      additionalContextParts.push(
+        'Use each qualified skill once from its exact active Codex session path. Never recurse through the plugin cache ' +
+        'or guess versions. Resolve unlisted ECC skills under the active ECC plugin root at skills/<id>/SKILL.md. ' +
+        'If missing or incompatible, use ecc:codex-adapt before considering another source.'
+      );
+    }
     const instinctSummary = summarizeActiveInstincts(observerContext);
     if (instinctSummary) {
       additionalContextParts.push(instinctSummary);

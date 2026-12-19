@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { plan } = require('../scripts/codex/adapt');
+const { plan, resolveSkills } = require('../scripts/codex/adapt');
 const { lookup } = require('../scripts/codex/lookup');
 
 test('discovery is selective, opt-out works and prompts stay local', () => {
@@ -33,6 +33,18 @@ test('preview reuses local capabilities, protects settings and stays idempotent'
   put('.codex/agents/team_review.toml', 'name="team_review"\nsandbox_mode="read-only"\ndescription="Review"\ndeveloper_instructions="PRIVATE"');
   put('.codex/hooks.json', '{"hooks":{"PreToolUse":[{"hooks":[{"command":"PRIVATE"}]}]}}');
   put('.agents/skills/custom/SKILL.md', '---\nname: custom\ndescription: PRIVATE\n---');
+  put('.agents/skills/verification-loop/SKILL.md', 'shadow');
+  put('.codex/plugins/cache/old/skills/gone/SKILL.md', 'stale');
+  const resolved = resolveSkills(root, ['custom', 'ecc:verification-loop', 'ecc:verification-loop',
+    'ecc:gone', 'other:custom'], root);
+  assert.deepEqual(Object.keys(resolved), ['custom', 'ecc:verification-loop', 'ecc:gone', 'other:custom']);
+  assert.equal(resolved['ecc:verification-loop'].path, path.resolve(__dirname, '../skills/verification-loop/SKILL.md'));
+  assert.equal(resolved['ecc:gone'].source, 'adapt');
+  assert.equal(resolved['other:custom'].source, 'session');
+  const both = plan(root, ['verification-loop', 'ecc:verification-loop'], root).skills;
+  assert.equal(both['verification-loop'], 'project');
+  assert.equal(both['ecc:verification-loop'], 'ecc');
+  assert.throws(() => resolveSkills(root, ['ecc:../bad'], root));
   const before = fs.readdirSync(root, { recursive: true });
   const result = plan(root, ['custom', 'python-testing', 'unknown-capability'], root);
   assert.deepEqual(result, plan(root, ['custom', 'python-testing', 'unknown-capability'], root));

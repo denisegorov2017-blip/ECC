@@ -10,9 +10,30 @@ const valid = name => /^[a-z0-9][a-z0-9_-]{0,95}$/.test(name);
 const file = p => fs.lstatSync(p, { throwIfNoEntry: false })?.isFile();
 const dir = p => fs.lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
 
+// Resolve named skills by exact path. Other plugins are owned by the active Codex session.
+function resolveSkills(project, ids, home = require('node:os').homedir()) {
+  const locations = [
+    ['project', path.resolve(project, '.agents/skills')], ['user', path.join(home, '.agents/skills')],
+    ['user', path.join(home, '.codex/skills')], ['ecc', path.join(plugin, 'skills')],
+  ];
+  return Object.fromEntries([...new Set(ids)].map(id => {
+    const parts = id.split(':');
+    if (parts.length > 2 || !parts.every(valid)) throw new Error('Invalid skill identifier');
+    const name = parts.pop();
+    const provider = parts[0];
+    if (provider && provider !== 'ecc') return [id, { source: 'session' }];
+    for (const [source, base] of locations) {
+      if (provider && source !== provider) continue;
+      const target = path.join(base, name, 'SKILL.md');
+      if (file(target)) return [id, { source, path: target }];
+    }
+    return [id, { source: provider ? 'adapt' : 'scout' }];
+  }));
+}
+
 function plan(project, requested = [], home = require('node:os').homedir()) {
   const root = path.resolve(project);
-  if (!dir(root) || requested.some(name => !valid(name))) throw new Error('Invalid project or identifier');
+  if (!dir(root)) throw new Error('Invalid project');
   const at = name => path.join(root, name);
   const stack = new Set();
   for (const folder of [root, at('frontend'), at('backend')].filter(dir)) {
@@ -46,37 +67,36 @@ function plan(project, requested = [], home = require('node:os').homedir()) {
     hooks[event] = sources.join('+') || (event === 'PostToolUseFailure' ? 'inspect PostToolUse errors' : 'optional');
   }
 
-  const locations = [
-    ['project', at('.agents/skills')], ['user', path.join(home, '.agents/skills')],
-    ['user', path.join(home, '.codex/skills')], ['ecc', path.join(plugin, 'skills')],
-  ];
-  const candidates = new Set(requested);
+  const candidates = new Set();
   // Only resolve installed skill identifiers from guidance, never quote its contents.
   if (file(at('AGENTS.md'))) {
     const guidance = fs.readFileSync(at('AGENTS.md'), 'utf8');
-    for (const [, id] of guidance.matchAll(/`(?:ecc:)?([a-z0-9][a-z0-9_-]{0,95})`/g)) {
-      if (locations.some(([, base]) => file(path.join(base, id, 'SKILL.md')))) candidates.add(id);
+    for (const [, id] of guidance.matchAll(/`((?:ecc:)?[a-z0-9][a-z0-9_-]{0,95})`/g)) {
+      candidates.add(id);
     }
   }
   for (const key of stack) {
     for (const suffix of ['testing', 'patterns']) {
       const id = key + '-' + suffix;
-      if (file(path.join(plugin, 'skills', id, 'SKILL.md'))) candidates.add(id);
+      candidates.add('ecc:' + id);
     }
   }
-  const skills = Object.fromEntries([...candidates].map(id => {
-    const found = locations.find(([, base]) => file(path.join(base, id, 'SKILL.md')));
-    return [id, found?.[0] || 'scout'];
-  }));
+  const matches = resolveSkills(root, [...candidates, ...requested], home);
+  const skills = Object.fromEntries(Object.entries(matches)
+    .filter(([id, match]) => match.path || requested.includes(id))
+    .map(([id, match]) => [id.startsWith('ecc:') && !matches[id.slice(4)] ? id.slice(4) : id, match.source]));
   return { stack: [...stack], settings, skills, reviewers, hooks };
 }
 
 if (require.main === module) {
   try {
-    console.log(JSON.stringify(plan(process.argv[2] || '.', process.argv.slice(3)), null, 2));
+    const result = process.argv[2] === '--resolve'
+      ? resolveSkills(process.cwd(), process.argv.slice(3))
+      : plan(process.argv[2] || '.', process.argv.slice(3));
+    console.log(JSON.stringify(result, null, 2));
   } catch {
     console.error('Cannot preview project. Check directory, identifiers, agent TOML and hook JSON.');
     process.exitCode = 1;
   }
 }
-module.exports = { plan };
+module.exports = { plan, resolveSkills };

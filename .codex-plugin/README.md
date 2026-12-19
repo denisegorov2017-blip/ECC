@@ -40,6 +40,12 @@ is discovery evidence only. Verify activation, hook trust and role availability
 separately. Installation and external access require appropriate permission.
 
 Exact lookup remains available.
+
+SessionStart gives Codex the single-version rule. From a project directory,
+`node <active-ecc-root>/scripts/codex/adapt.js --resolve ecc:verification-loop`
+resolves names by exact path without scanning caches. Other plugin namespaces
+return `session` so Codex uses its own active skill list. A missing ECC entry
+returns `adapt` for the compatibility workflow. No installed copy is modified.
 Use plain text such as `ECC skill verification-loop`, `ECC /python-review`,
 `ECC agents code-simplifier, performance-optimizer` or `ECC hook PreCompact`.
 The hook suggests existing references. It never runs a template, publishes

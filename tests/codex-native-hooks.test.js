@@ -31,7 +31,7 @@ function test(name, fn) {
   }
 }
 
-function runSessionStart({ pluginRoot }) {
+function runSessionStart({ pluginRoot, context = 'on' }) {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-codex-hook-'));
   const userHome = path.join(fixtureRoot, 'user-home');
   const projectDir = path.join(fixtureRoot, 'project');
@@ -44,6 +44,7 @@ function runSessionStart({ pluginRoot }) {
 
   const env = {
     ...process.env,
+    ECC_SESSION_START_CONTEXT: context,
     HOME: userHome,
     USERPROFILE: userHome,
     PLUGIN_DATA: pluginData
@@ -85,9 +86,17 @@ test('installed Codex SessionStart hook resolves from PLUGIN_ROOT and emits Code
   const output = JSON.parse(result.stdout);
   assert.strictEqual(output.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.strictEqual(typeof output.hookSpecificOutput.additionalContext, 'string');
+  assert.match(output.hookSpecificOutput.additionalContext, /Never recurse through the plugin cache/);
+  assert.match(output.hookSpecificOutput.additionalContext, /ecc:codex-adapt/);
   const row = JSON.parse(result.trace);
   assert.deepStrictEqual(row, { utc: row.utc, session: '0000000001', source: 'ecc',
     event: 'SessionStart', result: output.hookSpecificOutput.additionalContext ? 'hint' : 'quiet' });
+});
+
+test('disabling context also suppresses the skill resolution hint', () => {
+  const result = runSessionStart({ pluginRoot: repoRoot, context: 'off' });
+  assert.strictEqual(result.status, 0);
+  assert.strictEqual(JSON.parse(result.stdout).hookSpecificOutput.additionalContext, '');
 });
 
 test('Codex SessionStart hook fails closed when PLUGIN_ROOT is absent', () => {

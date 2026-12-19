@@ -15,6 +15,16 @@ not authorize installing it. Keep the existing project router in charge.
 
 ## Discover
 
+For a named skill use the exact active Codex session path first. Read it once
+and reuse it while current. Never scan the plugin cache or select a version by
+directory order. For missing names skip the full inventory. From the project
+directory use Node with the active ECC plugin's scripts/codex/adapt.js
+and `--resolve` followed by the qualified names. Use only returned paths.
+For `session` use the other provider's active Codex entry. If unavailable,
+report the gap. For `adapt` or incompatible instructions, apply the compatible
+steps below in context. Never substitute Pi, Devin, legacy or disabled copies.
+Use `scout` for an unresolved unqualified name.
+
 1. Read the applicable AGENTS.md. Reuse an existing project inventory when it is
    current. Otherwise run the bundled preview with Node from the plugin root
    (two directories above this skill). Pass the absolute project directory and
