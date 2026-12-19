@@ -13,7 +13,8 @@ test('discovery is selective, opt-out works and prompts stay local', () => {
     assert.match(lookup(prompt), /codex-adapt/);
     assert.doesNotMatch(lookup(prompt), /PRIVATE/);
   }
-  for (const prompt of ['hello', 'fix Python', 'не ищи навыки', 'skip routing ECC adapt', 'ECC skill ../bad'])
+  for (const prompt of ['hello', 'fix Python', 'не ищи навыки', 'skip routing ECC adapt', 'ECC skill ../bad',
+    'Настрой ECC', 'Настрой плагин ECC', 'configure ECC'])
     assert.equal(lookup(prompt), '');
 });
 

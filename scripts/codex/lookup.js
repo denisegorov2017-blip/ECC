@@ -9,6 +9,9 @@ function lookup(prompt) {
   if (typeof prompt !== 'string') return '';
   if (/skip routing|no skills|без (?:навыков|скиллов)|не (?:ищи|подбирай|адаптируй)/i.test(prompt)) return '';
   if (/^ecc (?:adapt|\/project-init)(?:\s|$)/i.test(prompt)) return adapt;
+  // Installation belongs to configure-ecc. Only project onboarding needs a scan.
+  if (/(?:настрой|подключи|configure|set up) (?:плагин )?ecc\b/i.test(prompt)
+      && !/проект|репозитор|project|repo\b/i.test(prompt)) return '';
   if (!/^ecc (?:\/|(?:agents?|skill|hook) )/i.test(prompt) && (
     /(?:найди|подбери|создай|адаптируй|подключи|настрой)\s+(?:[а-яё-]+\s+){0,2}(?:навык|скилл|агент|хук|ecc\b|проект\w* настройк)/iu.test(prompt)
     || /\b(?:find|adapt|configure|create|onboard|set up) (?:[a-z-]+ ){0,2}(?:skills?|agents?|hooks?|ecc|codex project)\b/i.test(prompt)
