@@ -6,7 +6,8 @@ To trace native hooks locally, create an empty `~/.codex/log/ecc-hooks.jsonl`.
 Remove it to disable tracing. The file resets at 1 MiB. Records contain UTC time,
 the last ten hex digits of the session UUID, source, event, outcome, active
 plugin version for native prompt hints and the
-fixed skill ID when the adapter suggests discovery.
+selected installed skill ID or the adaptation skill ID. Selection alone
+does not prove execution.
 `quiet` means the handler returned no hint. `unconfirmed` means the bootstrap
 ran without a recognizable SessionStart response. No prompt or output is logged.
 
@@ -40,7 +41,11 @@ from this plugin root with the runtime dependencies installed. File presence
 is discovery evidence only. Verify activation, hook trust and role availability
 separately. Installation and external access require appropriate permission.
 
-Exact lookup remains available.
+For an explicit `ECC skill <id>` request, the hook prefers the bundled skill.
+If missing, it resolves the exact local name and asks Codex to check that
+the skill is active, read it once and apply it immediately. Missing or
+incompatible skills use the adaptation workflow. The hook never injects
+local skill contents into developer context.
 
 On each eligible UserPromptSubmit the launcher loads the adapter from
 `PLUGIN_ROOT`. It supplies the loaded plugin's root and manifest version to

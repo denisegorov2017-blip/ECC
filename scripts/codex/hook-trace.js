@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-module.exports = function trace(event, result, adapting = false, version) {
+module.exports = function trace(event, result, skill, version) {
   try {
     if (event?.agent_id || !['SessionStart', 'UserPromptSubmit'].includes(event?.hook_event_name)) return;
     const id = event.session_id;
@@ -14,7 +14,7 @@ module.exports = function trace(event, result, adapting = false, version) {
     const row = { utc: new Date().toISOString(), session: id.slice(-10),
       source: 'ecc', event: event.hook_event_name, result };
     if (version) row.version = version;
-    if (adapting) row.selected_skills = ['ecc:codex-adapt'];
+    if (skill) row.selected_skills = [skill];
     fs.writeFileSync(file, JSON.stringify(row) + '\n', { flag: stat.size >= 1048576 ? 'w' : 'a' });
   } catch { /* Optional diagnostics must never affect hook output. */ }
 };

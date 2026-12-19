@@ -24,6 +24,18 @@ test('lookup trace is opt-in and excludes user data', t => {
   const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(rows.map(row => row.result), ['quiet', 'hint']);
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE|python-review/);
+  const skill = path.join(home, '.codex/skills/local-example/SKILL.md');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, '---\nname: local-example\ndescription: PRIVATE\n---');
+  const local = JSON.parse(submit('ECC skill local-example')).hookSpecificOutput.additionalContext;
+  assert.ok(local.includes(skill.replaceAll('\\', '/')));
+  assert.match(local, /read once and apply/i);
+  assert.doesNotMatch(local, /PRIVATE|Local preview|codex-adapt/);
+  assert.match(submit('ECC skill verification-loop'), /skills\/verification-loop/);
+  assert.match(submit('ECC skill absent-example'), /codex-adapt/);
+  const events = fs.readFileSync(file, 'utf8').trim().split('\n').slice(-3).map(line => JSON.parse(line));
+  assert.deepEqual(events.map(e => e.selected_skills), [['local-example'], ['ecc:verification-loop'], ['ecc:codex-adapt']]);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE|SKILL\.md|absent-example/);
 });
 const run = (...args) => execFileSync(process.execPath, ['scripts/agent-convert.js', '--to', 'codex', '--json', ...args],
   { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

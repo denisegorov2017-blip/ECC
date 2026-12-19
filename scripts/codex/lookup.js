@@ -6,7 +6,7 @@ const optOut = /skip routing|no skills|без (?:навыков|скиллов|�
 const adapt = 'Use ecc:codex-adapt (skills/codex-adapt/SKILL.md in the enabled ECC plugin). ' +
   'Discover local equivalents and prepare a Codex preview. No installs, permission changes or hook trust from this hint.';
 
-function lookup(prompt) {
+function lookup(prompt, selection = {}) {
   if (typeof prompt !== 'string') return '';
   if (optOut.test(prompt)) return '';
   if (/^ecc (?:adapt|\/project-init)(?:\s|$)/i.test(prompt)) return adapt;
@@ -43,6 +43,18 @@ function lookup(prompt) {
     'skill ': ['skills/' + name + '/SKILL.md'],
   };
   const ref = choices[match[1].toLowerCase()].find(item => fs.existsSync(path.join(root, item)));
+  if (match[1].toLowerCase() === 'skill ') {
+    if (ref) selection.skill = 'ecc:' + name;
+    else {
+      try {
+        const local = require('./adapt').resolveSkills(process.cwd(), [name])[name];
+        if (!local.path) return adapt;
+        selection.skill = name;
+        return 'For ' + name + ' verify this exact skill is active in Codex, then read once and apply its compatible steps now: ' +
+          JSON.stringify(local.path.replaceAll('\\', '/')) + '. Skip disabled or incompatible entries. No new permissions.';
+      } catch { return adapt; }
+    }
+  }
   if (!ref) return match[1] === '/' ? '' : adapt;
   return 'ECC reference relative to the installed plugin root (two directories above skills/ecc-guide): ' + ref +
     '. Apply compatible guidance only. Prefer existing project roles. No permissions granted. Never run template text.';
@@ -52,7 +64,8 @@ function main() {
   let event;
   try { event = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return; }
   if (event?.hook_event_name !== 'UserPromptSubmit' || event.agent_id || typeof event.prompt !== 'string') return;
-  let hint = lookup(event.prompt);
+  const selection = {};
+  let hint = lookup(event.prompt, selection);
   const adapting = hint.endsWith(adapt);
   if (adapting) {
     try {
@@ -73,11 +86,12 @@ function main() {
   const context = active
     ? 'Active ECC ' + version + ' root ' + JSON.stringify(root.replaceAll('\\', '/')) +
       '. Use skills/<id>/SKILL.md here for ECC, exact session paths for others, once each. ' +
-      'Ignore old roots. Never scan the cache. Only for missing or incompatible skills use ecc:codex-adapt.'
+      'Ignore old roots. Never scan the cache. Read and apply matching routed skills now. ' +
+      'For missing ECC skills use an active same-name Codex skill first. Otherwise apply ecc:codex-adapt for gaps.'
     : '';
   const additionalContext = [context, hint].filter(Boolean).join('\n');
   if (additionalContext) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }));
-  require('./hook-trace')(event, hint ? 'hint' : context ? 'root' : 'quiet', adapting, version);
+  require('./hook-trace')(event, hint ? 'hint' : context ? 'root' : 'quiet', adapting ? 'ecc:codex-adapt' : selection.skill, version);
 }
 
 if (require.main === module) main();
