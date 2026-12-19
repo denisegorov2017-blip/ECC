@@ -36,7 +36,9 @@ function runSessionStart({ pluginRoot }) {
   const userHome = path.join(fixtureRoot, 'user-home');
   const projectDir = path.join(fixtureRoot, 'project');
   const pluginData = path.join(fixtureRoot, 'plugin-data');
-  fs.mkdirSync(userHome, { recursive: true });
+  const trace = path.join(userHome, '.codex', 'log', 'ecc-hooks.jsonl');
+  fs.mkdirSync(path.dirname(trace), { recursive: true });
+  fs.writeFileSync(trace, '');
   fs.mkdirSync(projectDir, { recursive: true });
   fs.mkdirSync(pluginData, { recursive: true });
 
@@ -54,7 +56,7 @@ function runSessionStart({ pluginRoot }) {
   }
 
   const input = JSON.stringify({
-    session_id: 'codex-native-hook-test',
+    session_id: '00000000-0000-0000-0000-000000000001',
     transcript_path: path.join(fixtureRoot, 'transcript.jsonl'),
     cwd: projectDir,
     hook_event_name: 'SessionStart',
@@ -62,7 +64,7 @@ function runSessionStart({ pluginRoot }) {
   });
 
   try {
-    return spawnSync(sessionStart.command, {
+    const result = spawnSync(sessionStart.command, {
       cwd: projectDir,
       env,
       input,
@@ -70,6 +72,8 @@ function runSessionStart({ pluginRoot }) {
       shell: true,
       timeout: 15_000
     });
+    result.trace = fs.readFileSync(trace, 'utf8');
+    return result;
   } finally {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   }
@@ -81,12 +85,16 @@ test('installed Codex SessionStart hook resolves from PLUGIN_ROOT and emits Code
   const output = JSON.parse(result.stdout);
   assert.strictEqual(output.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.strictEqual(typeof output.hookSpecificOutput.additionalContext, 'string');
+  const row = JSON.parse(result.trace);
+  assert.deepStrictEqual(row, { utc: row.utc, session: '0000000001', source: 'ecc',
+    event: 'SessionStart', result: output.hookSpecificOutput.additionalContext ? 'hint' : 'quiet' });
 });
 
 test('Codex SessionStart hook fails closed when PLUGIN_ROOT is absent', () => {
   const result = runSessionStart({ pluginRoot: null });
   assert.notStrictEqual(result.status, 0, 'Hook must not fall through to a stale ~/.claude plugin');
   assert.match(result.stderr, /Missing Codex PLUGIN_ROOT/);
+  assert.strictEqual(result.trace, '');
 });
 
 console.log(`\nPassed: ${passed}`);

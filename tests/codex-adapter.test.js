@@ -6,6 +6,25 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+
+test('lookup trace is opt-in and excludes user data', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-log-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, '.codex', 'log', 'ecc-hooks.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const submit = prompt => execFileSync(process.execPath, ['scripts/codex/lookup.js'], {
+    cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8',
+    input: JSON.stringify({ session_id: '00000000-0000-0000-0000-000000000002', hook_event_name: 'UserPromptSubmit', prompt })
+  });
+  assert.equal(submit('PRIVATE'), '');
+  assert.equal(fs.existsSync(file), false);
+  fs.writeFileSync(file, '');
+  assert.equal(submit('PRIVATE'), '');
+  assert.ok(submit('ECC /python-review'));
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(rows.map(row => row.result), ['quiet', 'hint']);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE|python-review/);
+});
 const run = (...args) => execFileSync(process.execPath, ['scripts/agent-convert.js', '--to', 'codex', '--json', ...args],
   { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 

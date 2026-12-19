@@ -86,6 +86,17 @@ async function main() {
       exitCode = 1;
     }
 
+    if (process.env.PLUGIN_ROOT) {
+      try {
+        const event = JSON.parse(raw);
+        let result = exitCode ? 'error' : 'unconfirmed';
+        if (!exitCode && stdout.trim()) {
+          const output = JSON.parse(stdout).hookSpecificOutput;
+          if (output?.hookEventName === 'SessionStart') result = output.additionalContext ? 'hint' : 'quiet';
+        }
+        if (event?.hook_event_name === 'SessionStart') require('../codex/hook-trace')(event, result);
+      } catch { /* Keep the original payload and exit code. */ }
+    }
     exitAfterFlush(stdout, stderr, exitCode);
     return;
   }

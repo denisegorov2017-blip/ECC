@@ -40,6 +40,7 @@ function main() {
   if (event?.hook_event_name !== 'UserPromptSubmit' || event.agent_id) return;
   const hint = lookup(event.prompt);
   if (hint) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: hint } }));
+  require('./hook-trace')(event, hint ? 'hint' : 'quiet');
 }
 
 if (require.main === module) main();

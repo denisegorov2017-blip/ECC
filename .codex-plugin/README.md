@@ -2,6 +2,12 @@
 
 This directory contains the **Codex plugin manifest** for ECC.
 
+To trace native hooks locally, create an empty `~/.codex/log/ecc-hooks.jsonl`.
+Remove it to disable tracing. The file resets at 1 MiB. Records contain UTC time,
+the last ten hex digits of the session UUID, source, event and outcome only.
+`quiet` means the handler returned no hint. `unconfirmed` means the bootstrap
+ran without a recognizable SessionStart response. No prompt or output is logged.
+
 ## Structure
 
 ```
