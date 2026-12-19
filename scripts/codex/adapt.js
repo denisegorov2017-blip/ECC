@@ -12,6 +12,10 @@ const dir = p => fs.lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
 
 // Resolve named skills by exact path. Other plugins are owned by the active Codex session.
 function resolveSkills(project, ids, home = require('node:os').homedir()) {
+  const policy = path.resolve(project, '.codex/ecc-user-skills');
+  const allowed = fs.existsSync(policy)
+    ? new Set(file(policy) ? fs.readFileSync(policy, 'utf8').split(/\s+/) : [])
+    : null;
   const locations = [
     ['project', path.resolve(project, '.agents/skills')], ['user', path.join(home, '.agents/skills')],
     ['user', path.join(home, '.codex/skills')], ['ecc', path.join(plugin, 'skills')],
@@ -22,12 +26,14 @@ function resolveSkills(project, ids, home = require('node:os').homedir()) {
     const name = parts.pop();
     const provider = parts[0];
     if (provider && provider !== 'ecc') return [id, { source: 'session' }];
+    const excluded = allowed && !allowed.has(name);
     for (const [source, base] of locations) {
       if (provider && source !== provider) continue;
+      if (source === 'user' && excluded) continue;
       const target = path.join(base, name, 'SKILL.md');
       if (file(target)) return [id, { source, path: target }];
     }
-    return [id, { source: provider ? 'adapt' : 'scout' }];
+    return [id, { source: provider ? 'adapt' : excluded ? 'excluded' : 'scout' }];
   }));
   for (const id of Object.keys(resolved)) {
     if (id.startsWith('ecc:') && resolved[id].path && resolved[id].path === resolved[id.slice(4)]?.path) {

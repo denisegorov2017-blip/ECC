@@ -35,6 +35,12 @@ test('preview reuses local capabilities, protects settings and stays idempotent'
   put('.agents/skills/custom/SKILL.md', '---\nname: custom\ndescription: PRIVATE\n---');
   put('.agents/skills/verification-loop/SKILL.md', 'shadow');
   put('.codex/plugins/cache/old/skills/gone/SKILL.md', 'stale');
+  put('.codex/ecc-user-skills', 'technical\nunknown-capability\n');
+  put('.codex/skills/personal/SKILL.md', 'PRIVATE');
+  put('.codex/skills/technical/SKILL.md', 'allowed');
+  const scoped = resolveSkills(root, ['personal', 'technical'], root);
+  assert.deepEqual(scoped.personal, { source: 'excluded' });
+  assert.equal(scoped.technical.source, 'user');
   const resolved = resolveSkills(root, ['custom', 'ecc:verification-loop', 'ecc:verification-loop',
     'ecc:gone', 'other:custom'], root);
   assert.deepEqual(Object.keys(resolved), ['custom', 'ecc:verification-loop', 'ecc:gone', 'other:custom']);
