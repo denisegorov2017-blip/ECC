@@ -1,0 +1,76 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const root = path.resolve(__dirname, '..');
+const run = (...args) => execFileSync(process.execPath, ['scripts/agent-convert.js', '--to', 'codex', '--json', ...args],
+  { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+test('Codex converts one reviewer without silently replacing local roles', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-codex-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const args = ['--only', 'code-simplifier', '--out', dir];
+  assert.equal(JSON.parse(run(...args, '--only', 'performance-optimizer', '--only', 'code-simplifier', '--dry-run')).converted, 2);
+  assert.throws(() => run('--only', 'unknown-item', ...args), /unknown agent/);
+  assert.equal(JSON.parse(run(...args, '--dry-run')).converted, 1);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  run(...args);
+  run(...args);
+  const file = path.join(dir, 'ecc_code_simplifier.toml');
+  assert.match(fs.readFileSync(file, 'utf8'), /sandbox_mode = "read-only"/);
+  fs.writeFileSync(file, 'local');
+  assert.throws(() => run(...args), /refusing to overwrite/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'local');
+  assert.throws(() => run('--only', '../unknown'), /unknown agent/);
+});
+
+test('Codex lookup handles exact names without returning prompt content', () => {
+  const { lookup } = require('../scripts/codex/lookup');
+  const group = lookup('ECC agents code-simplifier, performance-optimizer, code-simplifier');
+  assert.equal(group.split('code-simplifier').length, 2);
+  assert.ok(group.includes('performance-optimizer'));
+  assert.match(lookup('ECC agents code-simplifier,unknown-item'), /Unknown ECC role/);
+  const generated = '.codex-plugin/migrated-command-skills/source-command-build-fix/SKILL.md';
+  for (const [prefix, expected] of [['/python-review', 'commands/python-review.md'],
+    ['/build-fix', fs.existsSync(path.join(root, generated)) ? generated : 'commands/build-fix.md'],
+    ['agent mle-reviewer', 'agents/mle-reviewer.md'],
+    ['skill verification-loop', 'skills/verification-loop/SKILL.md']]) {
+    const hint = lookup('ECC ' + prefix + ' PRIVATE');
+    assert.ok(hint.includes(expected));
+    assert.ok(!hint.includes('PRIVATE'));
+  }
+  for (const prompt of ['ordinary prompt', 'ECC /../secret', 'ECC /unknown-item', 'ECC skill x;ls']) {
+    assert.equal(lookup(prompt), '');
+  }
+});
+
+test('every installed skill, agent, command and source hook type has a lookup', () => {
+  const { lookup } = require('../scripts/codex/lookup');
+  for (const [dir, prefix] of [['skills', 'skill '], ['agents', 'agent '], ['commands', '/']]) {
+    for (const file of fs.readdirSync(path.join(root, dir))) {
+      if (dir === 'skills' ? !fs.existsSync(path.join(root, dir, file, 'SKILL.md')) : !file.endsWith('.md')) continue;
+      assert.ok(lookup('ECC ' + prefix + file.replace(/\.md$/, '')), file);
+    }
+  }
+  for (const name of Object.keys(require('../hooks/hooks.json').hooks)) {
+    assert.ok(lookup('ECC hook ' + name).includes(name));
+  }
+});
+
+test('native prompt hook returns only a local reference for explicit requests', () => {
+  const cmd = require('../hooks/codex-hooks.json').hooks.UserPromptSubmit[0].hooks[0].command;
+  const invoke = event => execFileSync(process.execPath, ['-e', cmd.slice(9, -1)], {
+    cwd: os.tmpdir(), env: { ...process.env, PLUGIN_ROOT: root },
+    input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', ...event }), encoding: 'utf8',
+  });
+  const prompt = 'ECC agent code-simplifier PRIVATE';
+  const result = JSON.parse(invoke({ prompt })).hookSpecificOutput;
+  assert.equal(result.hookEventName, 'UserPromptSubmit');
+  assert.ok(result.additionalContext.includes('agents/code-simplifier.md'));
+  assert.ok(!result.additionalContext.includes('PRIVATE'));
+  assert.equal(invoke({ prompt, agent_id: 'child' }), '');
+  assert.equal(invoke({ prompt: 'hello' }), '');
+});

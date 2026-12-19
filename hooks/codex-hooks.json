@@ -1,6 +1,17 @@
 {
   "description": "ECC native Codex hook: verified SessionStart bootstrap. Claude hook profiles remain separate.",
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const p=require('node:path');require(p.join(process.env.PLUGIN_ROOT,'scripts/codex/lookup.js')).main()\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "matcher": ".*",

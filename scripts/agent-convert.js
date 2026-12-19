@@ -2,11 +2,7 @@
 'use strict';
 
 /**
- * ECC Agent IR — converter CLI.
- *
- * Converts ECC's canonical agents from one harness format to another. v1
- * supports a single direction: `claude -> pi`. Future emitters (cursor,
- * opencode, gemini, codex, zed) plug into the same IR.
+ * ECC Agent IR — converter CLI for Pi and Codex.
  *
  * Usage:
  *   node scripts/agent-convert.js --check
@@ -23,9 +19,11 @@ const path = require('path');
 const { parseAllAgents } = require('./lib/agent-ir');
 const { emitAllPiAgents } = require('./lib/agent-emit-pi');
 
-const SUPPORTED = { claude: ['pi'] };
+const { emitAllCodexAgents } = require('./lib/agent-emit-codex');
+const SUPPORTED = { claude: ['pi', 'codex'] };
 
 const EMITTERS = {
+  codex: emitAllCodexAgents,
   pi: emitAllPiAgents,
 };
 
@@ -46,6 +44,9 @@ function parseArgs(argv) {
       i++;
     } else if (a === '--to') {
       args = { ...args, to: requireValue(argv, i, '--to') };
+      i++;
+    } else if (a === '--only') {
+      (args.only ??= new Set()).add(requireValue(argv, i, '--only'));
       i++;
     } else if (a === '--json') {
       args = { ...args, json: true };
@@ -81,7 +82,8 @@ Usage:
 
 Options:
   --from <claude>   Source harness (v1: claude only)
-  --to <pi>         Target harness (v1: pi only)
+  --to <pi|codex>   Target harness (Codex emits read-only TOML roles)
+  --only <id>       Select a source agent (repeat for more roles)
   --json            Machine-readable summary on stdout
   --out <dir>       Write emitted files to a directory
   --dry-run         With --out, report writes without writing
@@ -131,6 +133,10 @@ function main() {
   let irs;
   try {
     irs = parseAllAgents();
+    if (args.only) {
+      irs = irs.filter(agent => args.only.has(agent.id));
+      if (irs.length !== args.only.size) throw new Error('unknown agent');
+    }
   } catch (err) {
     console.error(`error: ${err.message}`);
     process.exit(1);
@@ -145,7 +151,7 @@ function main() {
     process.exit(0);
   }
 
-  const { results, warnings, notes, skipped } = EMITTERS[args.to](irs);
+  const { results, warnings, notes, skipped, extension = 'md' } = EMITTERS[args.to](irs);
 
   // Progress lines must never corrupt machine-readable stdout.
   const progress = msg => {
@@ -163,13 +169,13 @@ function main() {
       // Check the whole batch before writing. Existing operator-owned agents
       // cannot be replaced simply because they share an ECC dispatch name.
       for (const r of results) {
-        const target = path.join(dir, `${r.id}.md`);
+        const target = path.join(dir, `${r.id}.${extension}`);
         if (isIdenticalExistingAgent(target, r.markdown)) identicalOutputs.add(target);
       }
       fs.mkdirSync(dir, { recursive: true });
     }
     for (const r of results) {
-      const target = path.join(dir, `${r.id}.md`);
+      const target = path.join(dir, `${r.id}.${extension}`);
       if (args.dryRun) {
         progress(`[dry-run] would write ${target}`);
       } else if (identicalOutputs.has(target)) {

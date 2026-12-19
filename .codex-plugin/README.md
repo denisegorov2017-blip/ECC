@@ -13,11 +13,47 @@ hooks/codex-hooks.json — Codex-compatible lifecycle hook projection
 
 ## What This Provides
 
-- **281 skills** from `./skills/` — reusable Codex workflows for TDD, security,
+- **Skills** from `./skills/` — reusable Codex workflows for TDD, security,
   code review, architecture, and more
 - **1 default MCP server** — Chrome DevTools; retired connectors remain opt-in
 - **Codex lifecycle hooks** — synchronous command hooks on supported events,
   with explicit review and trust in `/hooks`
+
+## Codex adapter branch
+
+The fork's `codex/adapter` branch adds exact lookup via UserPromptSubmit.
+Use plain text such as `ECC skill verification-loop`, `ECC /python-review`,
+`ECC agents code-simplifier, performance-optimizer` or `ECC hook PreCompact`.
+The hook suggests existing references. It never runs a template, publishes
+data, writes a transcript or starts agents. Read references relative to
+the installed plugin root. Use the existing project roles first.
+
+To prepare additional read-only roles, run from the plugin root with the
+runtime dependencies described below. Replace the preview directory with
+a new directory outside the plugin cache. Review the TOML before installing
+selected files in the project's `.codex/agents/` and start a fresh session.
+
+```bash
+node scripts/agent-convert.js --to codex --only code-simplifier --only performance-optimizer --out ../review-preview --dry-run
+```
+
+Omit `--dry-run` to write the preview. Without `--only`, all agent definitions
+are converted. Existing different files are protected. A role reads its
+upstream checklist from the enabled ECC plugin. Its tools and permissions
+remain controlled by Codex. Do not install duplicate roles.
+
+| Upstream event | Codex handling |
+|---|---|
+| SessionStart | Native ECC bootstrap |
+| UserPromptSubmit | Explicit reference lookup, project routing stays local |
+| PreToolUse, PostToolUse | Use project-specific matchers for affected tools |
+| PostToolUseFailure | Only explicit failures delivered through PostToolUse can be observed there |
+| PreCompact, SessionEnd | Project-owned handoff and memory safeguards |
+| Stop | Project verification checks with no automatic continuation |
+
+Only the first two are global plugin handlers. Review actual project hooks
+before relying on the other events. Claude learning, tracking, blocking,
+and notification handlers are not imported.
 
 ## Installation
 
