@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const { createGitRunner } = require('./git');
 
 const DEFAULT_STALE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -60,24 +62,69 @@ function classifyWorktree(facts, { staleThresholdMs, nowMs }) {
   return STATES.IDLE;
 }
 
+function tryRealpath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return targetPath;
+  }
+}
+
+function normalizeWorktreePath(targetPath) {
+  if (typeof targetPath !== 'string' || !targetPath) {
+    return '';
+  }
+  if (/^(?:[A-Za-z]:[\\/]|\\\\|\/\/)/.test(targetPath)) {
+    const resolved = path.win32.resolve(targetPath);
+    const canonical = process.platform === 'win32' ? tryRealpath(resolved) : resolved;
+    return canonical.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  }
+  return tryRealpath(path.resolve(targetPath));
+}
+
+// `git worktree list` prints the main worktree first, whatever directory the
+// command runs from. It is the reference when a record carries no isMain marker.
+function primaryWorktreePath(git) {
+  const worktrees = git.listWorktrees();
+  if (!worktrees[0]?.path) throw new Error('Cannot identify primary worktree');
+  return worktrees[0].path;
+}
+
+function isMainWorktree(worktree, baseBranch, git) {
+  if (worktree.branch === baseBranch) {
+    return true;
+  }
+  if (typeof worktree.isMain === 'boolean') {
+    return worktree.isMain;
+  }
+  const candidate = worktree.canonicalRepoRoot || worktree.path;
+  if (!candidate) {
+    return false;
+  }
+  // The caller's repoRoot can be a subdirectory or a linked checkout, so an
+  // unmarked record is compared with the primary worktree itself.
+  const primary = primaryWorktreePath(git);
+  return Boolean(primary) && normalizeWorktreePath(candidate) === normalizeWorktreePath(primary);
+}
+
 function analyzeWorktree(worktree, options, git) {
   const { baseBranch, staleThresholdMs, nowMs } = options;
-  const isMain = worktree.canonicalRepoRoot === git.repoRoot
-    || worktree.path === git.repoRoot
-    || worktree.branch === baseBranch;
+  const isMain = isMainWorktree(worktree, baseBranch, git);
 
   const branch = worktree.branch;
-  const dirty = git.isDirty(worktree.path);
+  const dirtyStatus = git.isDirty(worktree.path);
   const aheadBehind = (!isMain && branch) ? git.aheadBehind(branch, baseBranch) : null;
   const lastCommitMs = branch ? git.lastCommitMs(branch) : null;
 
-  // Only run conflict prediction when it matters: a clean, ahead branch.
+  // A missing checkout still allows a ref-only conflict probe.
   const ahead = aheadBehind ? aheadBehind.ahead : 0;
   let conflictResult = { conflicted: false, files: [], method: null };
-  if (!isMain && !dirty && branch && ahead > 0) {
-    conflictResult = git.predictMergeConflicts(branch, baseBranch);
+  if (!isMain && dirtyStatus !== true && branch && ahead > 0) {
+    conflictResult = git.predictMergeConflicts(branch, baseBranch, worktree.path);
   }
 
+  // Unknown status cannot authorize cleanup or mark a branch merge-ready.
+  const dirty = dirtyStatus !== false && !conflictResult.conflicted;
   const facts = {
     isMain,
     branch,
@@ -96,7 +143,8 @@ function analyzeWorktree(worktree, options, git) {
     branch: branch || null,
     state,
     head: worktree.head || null,
-    dirty,
+    dirty: dirtyStatus !== false,
+    ...(dirtyStatus == null ? { statusUnavailable: true } : {}),
     ahead: aheadBehind ? aheadBehind.ahead : null,
     behind: aheadBehind ? aheadBehind.behind : null,
     lastCommitMs,
@@ -166,6 +214,8 @@ function planCleanup(report) {
     if (w.state === 'merged') {
       // Safe to remove: nothing unique to lose.
       remove.push({ path: w.path, branch: w.branch, reason: 'fully merged into base' });
+    } else if (w.statusUnavailable) {
+      keep.push({ path: w.path, branch: w.branch, reason: 'Git status unavailable' });
     } else if (w.dirty) {
       keep.push({ path: w.path, branch: w.branch, reason: 'has uncommitted changes' });
     } else if (w.state === 'stale') {
