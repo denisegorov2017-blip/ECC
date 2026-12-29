@@ -49,7 +49,8 @@ try:
     import fcntl
     _HAS_FCNTL = True
 except ImportError:
-    _HAS_FCNTL = False  # Windows — skip file locking
+    import msvcrt
+    _HAS_FCNTL = False
 
 # Oldest Python that still gets security fixes upstream (3.10 reached end of
 # life in October 2026). Older interpreters keep working; the CLI only prints
@@ -431,22 +432,27 @@ def _registry_lock():
     """Serialize registry read-modify-write across concurrent sessions.
 
     Acquires the same advisory lock for every registry writer (``_update_registry``
-    and ``_write_registry``) so ``projects delete/gc/merge`` cannot interleave with
-    a concurrent observe-time update and corrupt ``projects.json``. No-op on
-    platforms without ``fcntl`` (Windows).
+    and ``_maintenance_lock``) so ``projects delete/gc/merge`` cannot interleave with
+    a concurrent observe-time update and corrupt ``projects.json``. Windows
+    locks byte zero of the same sidecar, including when it is still empty.
+    Acquisition errors propagate without entering the critical section.
     """
     REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
     lock_path = REGISTRY_FILE.parent / f".{REGISTRY_FILE.name}.lock"
-    lock_fd = None
-    try:
+    with open(lock_path, "a+b") as lock_fd:
         if _HAS_FCNTL:
-            lock_fd = open(lock_path, "w", encoding="utf-8")
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        if lock_fd is not None:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-            lock_fd.close()
+        else:
+            lock_fd.seek(0)
+            msvcrt.locking(lock_fd.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            yield
+        finally:
+            if _HAS_FCNTL:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            else:
+                lock_fd.seek(0)
+                msvcrt.locking(lock_fd.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _update_registry(pid: str, pname: str, proot: str, premote: str) -> None:
@@ -506,20 +512,24 @@ def load_registry() -> dict:
         return {}
 
 
-def _write_registry(registry: dict) -> None:
-    """Write the project registry atomically.
+def _write_registry_locked(registry: dict) -> None:
+    """Replace the registry while the caller holds the maintenance lock."""
+    tmp_file = REGISTRY_FILE.parent / f".{REGISTRY_FILE.name}.tmp.{os.getpid()}"
+    with open(tmp_file, "w", encoding="utf-8") as f:
+        json.dump(registry, f, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_file, REGISTRY_FILE)
 
-    Holds the same advisory lock as ``_update_registry`` so concurrent
-    ``projects delete/gc/merge`` and observe-time updates cannot corrupt the file.
-    """
+
+@contextmanager
+def _maintenance_lock(snapshot: dict):
+    """Do not hold the lock over a prompt or apply stale decisions."""
     with _registry_lock():
-        tmp_file = REGISTRY_FILE.parent / f".{REGISTRY_FILE.name}.tmp.{os.getpid()}"
-        with open(tmp_file, "w", encoding="utf-8") as f:
-            json.dump(registry, f, indent=2)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_file, REGISTRY_FILE)
+        if load_registry() != snapshot:
+            raise OSError("Project registry changed during confirmation. Retry the command.")
+        yield
 
 
 def _validate_project_id(project_id: str) -> bool:
@@ -1097,7 +1107,6 @@ def cmd_import(args) -> int:
     # Each old file is read, checked and replaced under the registry lock, the one
     # lock every instinct-cli process takes, so a concurrent import that updates a
     # different instinct from the same file starts from this import's result.
-    # Like the registry lock itself, this does nothing without fcntl (Windows).
     if stale_ids_by_file:
         try:
             with _registry_lock():
@@ -1928,9 +1937,10 @@ def _cmd_projects_delete(args) -> int:
             print("Cancelled.")
             return 0
 
-    registry.pop(project_id, None)
-    _write_registry(registry)
-    _remove_project_storage(project_id)
+    with _maintenance_lock(registry):
+        registry.pop(project_id, None)
+        _write_registry_locked(registry)
+        _remove_project_storage(project_id)
     print(f"\nDeleted project '{project_id}'.")
     return 0
 
@@ -1962,10 +1972,13 @@ def _cmd_projects_gc(args) -> int:
             print("Cancelled.")
             return 0
 
-    for project_id in candidates:
-        registry.pop(project_id, None)
-        _remove_project_storage(project_id)
-    _write_registry(registry)
+    with _maintenance_lock(registry):
+        if any(_project_counts(pid)["total"] for pid in candidates):
+            raise OSError("Project activity changed during confirmation. Retry the command.")
+        for project_id in candidates:
+            registry.pop(project_id, None)
+            _remove_project_storage(project_id)
+        _write_registry_locked(registry)
     print(f"\nDeleted {len(candidates)} zero-value project entr{'y' if len(candidates) == 1 else 'ies'}.")
     return 0
 
@@ -2005,30 +2018,31 @@ def _cmd_projects_merge(args) -> int:
             print("Cancelled.")
             return 0
 
-    from_project_dir = PROJECTS_DIR / from_id
-    into_project_dir = PROJECTS_DIR / into_id
-    into_project_dir.mkdir(parents=True, exist_ok=True)
+    with _maintenance_lock(registry):
+        from_project_dir = PROJECTS_DIR / from_id
+        into_project_dir = PROJECTS_DIR / into_id
+        into_project_dir.mkdir(parents=True, exist_ok=True)
 
-    personal_existing = _project_instinct_ids(into_project_dir, "personal")
-    inherited_existing = _project_instinct_ids(into_project_dir, "inherited")
-    personal_moved, personal_skipped = _merge_instinct_dir(
-        from_project_dir / "instincts" / "personal",
-        into_project_dir / "instincts" / "personal",
-        personal_existing,
-    )
-    inherited_moved, inherited_skipped = _merge_instinct_dir(
-        from_project_dir / "instincts" / "inherited",
-        into_project_dir / "instincts" / "inherited",
-        inherited_existing,
-    )
-    observations_moved = _append_observations(from_project_dir, into_project_dir)
+        personal_existing = _project_instinct_ids(into_project_dir, "personal")
+        inherited_existing = _project_instinct_ids(into_project_dir, "inherited")
+        personal_moved, personal_skipped = _merge_instinct_dir(
+            from_project_dir / "instincts" / "personal",
+            into_project_dir / "instincts" / "personal",
+            personal_existing,
+        )
+        inherited_moved, inherited_skipped = _merge_instinct_dir(
+            from_project_dir / "instincts" / "inherited",
+            into_project_dir / "instincts" / "inherited",
+            inherited_existing,
+        )
+        observations_moved = _append_observations(from_project_dir, into_project_dir)
 
-    registry.pop(from_id, None)
-    destination = registry.get(into_id, {})
-    destination["last_seen"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    registry[into_id] = destination
-    _write_registry(registry)
-    _remove_project_storage(from_id)
+        registry.pop(from_id, None)
+        destination = registry.get(into_id, {})
+        destination["last_seen"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        registry[into_id] = destination
+        _write_registry_locked(registry)
+        _remove_project_storage(from_id)
 
     print("\nMerged project registry entry.")
     print(f"  Moved instincts: {personal_moved + inherited_moved}")

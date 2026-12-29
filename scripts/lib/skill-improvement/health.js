@@ -1,5 +1,7 @@
 'use strict';
 
+const { uniqueScoredRuns } = require('./observations');
+
 const HEALTH_SCHEMA_VERSION = 'ecc.skill-health.v1';
 
 function roundRate(value) {
@@ -13,7 +15,7 @@ function rankCounts(values) {
 }
 
 function summarizeVariantRuns(records) {
-  return records.reduce((accumulator, record) => {
+  return { ...records.reduce((accumulator, record) => {
     const key = record.run && record.run.variant ? record.run.variant : 'baseline';
     if (!accumulator[key]) {
       accumulator[key] = { runs: 0, successes: 0, failures: 0 };
@@ -27,7 +29,7 @@ function summarizeVariantRuns(records) {
     }
 
     return accumulator;
-  }, {});
+  }, Object.create(null)) };
 }
 
 function deriveSkillStatus(skillSummary, options = {}) {
@@ -44,10 +46,7 @@ function deriveSkillStatus(skillSummary, options = {}) {
 }
 
 function buildSkillHealthReport(records, options = {}) {
-  const filterSkillId = options.skillId || null;
-  const filtered = filterSkillId
-    ? records.filter(record => record.skill && record.skill.id === filterSkillId)
-    : records.slice();
+  const filtered = uniqueScoredRuns(options.skillId || null, records);
 
   const grouped = filtered.reduce((accumulator, record) => {
     const skillId = record.skill.id;

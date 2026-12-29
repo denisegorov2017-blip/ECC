@@ -648,12 +648,6 @@ test('a rewrite that would not keep exactly the other instincts is refused and r
 });
 
 test('two imports updating different instincts from one file do not restore each other\'s old copy', () => {
-  // The cleanup lock is fcntl-based, as the registry lock is; without fcntl
-  // (Windows) it does nothing and this interleaving is not prevented.
-  if (process.platform === 'win32') {
-    console.log('    (skipped: no fcntl lock on Windows)');
-    return;
-  }
   const root = createTempDir();
   try {
     const personalDir = path.join(root, 'instincts', 'personal');

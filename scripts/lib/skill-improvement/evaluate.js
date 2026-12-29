@@ -1,5 +1,7 @@
 'use strict';
 
+const { uniqueScoredRuns } = require('./observations');
+
 const EVALUATION_SCHEMA_VERSION = 'ecc.skill-evaluation.v1';
 
 function roundRate(value) {
@@ -20,25 +22,6 @@ function summarize(records) {
     failures,
     successRate: roundRate(rate(successes, runs))
   };
-}
-
-function uniqueScoredRuns(skillId, records) {
-  const seen = new Set();
-  return records.filter(record => {
-    if (record?.skill?.id !== skillId || typeof record?.outcome?.success !== 'boolean') {
-      return false;
-    }
-
-    const id = record.observationId;
-    if (typeof id !== 'string' || !id.trim()) {
-      return true;
-    }
-    if (seen.has(id)) {
-      return false;
-    }
-    seen.add(id);
-    return true;
-  });
 }
 
 function inferAmendmentId(records) {

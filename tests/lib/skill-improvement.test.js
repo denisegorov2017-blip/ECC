@@ -271,5 +271,30 @@ test('evaluation rejects invalid minimum sample sizes instead of bypassing the g
   }
 });
 
+test('health, amendment and evaluation count the same scored observation once per skill', () => {
+  const failedRun = { ...sample('baseline', false), observationId: 'obs-repeat' };
+  const rows = [failedRun, { ...failedRun }, sample('baseline', null),
+    { ...failedRun, skill: { id: 'other' } }];
+  const health = buildSkillHealthReport(rows);
+  assert.strictEqual(health.totalObservations, 2);
+  assert.strictEqual(health.skillCount, 2);
+  assert.ok(health.skills.every(skill => skill.failures === 1 && skill.status === 'watch'));
+  assert.strictEqual(proposeSkillAmendment('review', rows).evidence.totalRuns, 1);
+  assert.strictEqual(buildSkillEvaluationScaffold('review', rows).baseline.runs, 1);
+});
+
+test('unknown outcomes and malformed records do not create learning evidence', () => {
+  for (const success of [null, undefined, 'false', 0]) {
+    assert.throws(() => createSkillObservation({ task: 'run', skill: { id: 'check' }, success }), /boolean/);
+  }
+  assert.strictEqual(buildSkillHealthReport([null, {}, sample('baseline', 'false')]).skillCount, 0);
+  assert.strictEqual(proposeSkillAmendment('review', [sample('baseline', null)]).status, 'insufficient-evidence');
+});
+
+test('variant labels cannot inherit counters from object properties', () => {
+  const health = buildSkillHealthReport([sample('constructor', true)]);
+  assert.deepStrictEqual(health.skills[0].variants.constructor, { runs: 1, successes: 1, failures: 0 });
+});
+
 console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);
 if (failed > 0) process.exit(1);

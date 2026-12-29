@@ -145,6 +145,43 @@ function runCli(root, args, options = {}) {
 
 console.log('\n=== Testing instinct-cli.py projects maintenance ===\n');
 
+test('Windows registry lock releases on exceptions and fails closed on contention', () => {
+  const root = createTempDir();
+  try {
+    const probe = [
+      'import importlib.util, os, sys, types',
+      'spec = importlib.util.spec_from_file_location("instinct", sys.argv[1])',
+      'm = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(m)',
+      'm._HAS_FCNTL = False',
+      'calls = []',
+      'def lock(fd, mode, size):',
+      '    calls.append((mode, size, os.lseek(fd, 0, os.SEEK_CUR)))',
+      'm.msvcrt = types.SimpleNamespace(LK_LOCK=1, LK_UNLCK=0, locking=lock)',
+      'try:',
+      '    with m._registry_lock(): raise ValueError("fixture")',
+      'except ValueError: pass',
+      'assert calls == [(1, 1, 0), (0, 1, 0)], calls',
+      'm.load_registry = lambda: {"changed": {}}',
+      'try:',
+      '    with m._maintenance_lock({}): raise AssertionError("stale mutation")',
+      'except OSError: pass',
+      'assert calls[-2:] == [(1, 1, 0), (0, 1, 0)]',
+      'def busy(*args): raise OSError("busy")',
+      'm.msvcrt.locking = busy',
+      'try:',
+      '    with m._registry_lock(): raise AssertionError("unlocked write")',
+      'except OSError: pass',
+    ].join('\n');
+    const result = spawnSync(PYTHON3, ['-B', '-c', probe, cliPath], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, CLV2_HOMUNCULUS_DIR: root }
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+  } finally {
+    cleanupDir(root);
+  }
+});
+
 test('projects delete --dry-run preserves registry and project files', () => {
   const root = createTempDir();
   try {

@@ -36,7 +36,8 @@ function createSkillObservation(input) {
   const skillPath = typeof input.skill.path === 'string' && input.skill.path.trim().length > 0
     ? input.skill.path.trim()
     : null;
-  const success = Boolean(input.success);
+  if (typeof input.success !== 'boolean') throw new TypeError('success must be a boolean');
+  const success = input.success;
   const error = input.error === null || input.error === undefined ? null : String(input.error);
   const feedback = input.feedback === null || input.feedback === undefined ? null : String(input.feedback);
   const variant = typeof input.variant === 'string' && input.variant.trim().length > 0
@@ -97,7 +98,26 @@ function readSkillObservations(options = {}) {
     .filter(record => record && record.schemaVersion === OBSERVATION_SCHEMA_VERSION);
 }
 
+// A replay must not become extra evidence for health, proposals or evaluation.
+// Legacy records without IDs are separate runs, as in the original evaluator.
+function uniqueScoredRuns(skillId, records) {
+  const seen = new Map();
+  return records.filter(record => {
+    const key = record?.skill?.id;
+    if (typeof key !== 'string' || !key.trim() || (skillId != null && key !== skillId)
+        || typeof record?.outcome?.success !== 'boolean') return false;
+    const id = record.observationId;
+    if (typeof id !== 'string' || !id.trim()) return true;
+    if (!seen.has(key)) seen.set(key, new Set());
+    const ids = seen.get(key);
+    if (ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  });
+}
+
 module.exports = {
+  uniqueScoredRuns,
   OBSERVATION_SCHEMA_VERSION,
   appendSkillObservation,
   createSkillObservation,
