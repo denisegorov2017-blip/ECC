@@ -268,7 +268,7 @@ if (test('Stop reports a diagnostic only for its edited file and forwards it thr
   fs.writeFileSync(path.join(projectDir, 'src', 'index.ts'), 'export const bad: number = "x";\n');
   const diagnostic = "src/index.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.";
   const fakeTsc = path.join(binDir, 'fake-tsc.js');
-  fs.writeFileSync(fakeTsc, `process.stdout.write(${JSON.stringify(`${diagnostic}\n`)});\nprocess.exitCode = 2;\n`);
+  fs.writeFileSync(fakeTsc, `if (process.argv[2] !== '--no-install' || process.argv[3] !== 'tsc') process.exit(1); process.stdout.write(${JSON.stringify(`${diagnostic}\n`)});\nprocess.exitCode = 2;\n`);
   if (process.platform === 'win32') {
     fs.writeFileSync(path.join(binDir, 'npx.cmd'), `@echo off\r\nnode "${fakeTsc}" %*\r\n`);
   } else {
